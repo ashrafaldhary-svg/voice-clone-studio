@@ -1,139 +1,180 @@
-import os
+import { client } from "https://cdn.jsdelivr.net/npm/@gradio/client@1.13.0/dist/index.min.js";
 
-# Agree to the Coqui XTTS community license (required for non-interactive download)
-os.environ["COQUI_TOS_AGREED"] = "1"
+// ---------------------------------------------------------------------------
+// Configuration: the Hugging Face Space running the XTTS backend.
+// ---------------------------------------------------------------------------
+const DEFAULT_SPACE = "https://ashrafaldhary-voice-clone-api.hf.space";
 
-import tempfile
+function resolveSpaceTarget(input) {
+  let val = (input || "").trim();
+  if (!val) return DEFAULT_SPACE;
 
-try:
-    import spaces
-except ImportError:
-    class spaces:
-        @staticmethod
-        def GPU(fn=None, duration=None):
-            if fn is None:
-                return lambda f: f
-            return fn
+  // Extract from full Hugging Face URL if pasted: https://huggingface.co/spaces/user/repo
+  const match = val.match(/huggingface\.co\/spaces\/([^/?#]+)\/([^/?#]+)/i);
+  if (match) {
+    return `https://${match[1]}-${match[2]}.hf.space`;
+  }
 
-import gradio as gr
-import gradio_client.utils as client_utils
+  // Convert username/space-name to direct domain
+  if (/^[a-zA-Z0-9_\-\.]+\/[a-zA-Z0-9_\-\.]+$/.test(val)) {
+    const [user, repo] = val.split("/");
+    return `https://${user}-${repo}.hf.space`;
+  }
 
-# Patch gradio_client bug where boolean schema causes TypeError in pydantic/fastapi
-_orig_json_schema = client_utils._json_schema_to_python_type
-
-
-def _safe_json_schema(schema, defs=None):
-    if isinstance(schema, bool):
-        return "bool"
-    return _orig_json_schema(schema, defs)
-
-
-client_utils._json_schema_to_python_type = _safe_json_schema
-
-if hasattr(client_utils, "get_type"):
-    _orig_get_type = client_utils.get_type
-
-    def _safe_get_type(schema):
-        if isinstance(schema, bool):
-            return "bool"
-        return _orig_get_type(schema)
-
-    client_utils.get_type = _safe_get_type
-
-import torch
-
-# torch >= 2.6 defaults to weights_only=True which breaks loading the XTTS
-# checkpoint. The model is the official trusted Coqui checkpoint, so it is
-# safe to allow full unpickling here.
-_orig_torch_load = torch.load
-
-
-def _trusted_load(*args, **kwargs):
-    kwargs.setdefault("weights_only", False)
-    return _orig_torch_load(*args, **kwargs)
-
-
-torch.load = _trusted_load
-
-from TTS.api import TTS  # noqa: E402
-
-MODEL_NAME = "tts_models/multilingual/multi-dataset/xtts_v2"
-
-print("Loading XTTS v2 model (first run downloads ~2GB)...")
-tts = TTS(MODEL_NAME, gpu=False)
-print("Model loaded.")
-
-LANGUAGES = {
-    "Arabic (العربية)": "ar",
-    "English": "en",
-    "Spanish": "es",
-    "French": "fr",
-    "German": "de",
-    "Italian": "it",
-    "Portuguese": "pt",
-    "Polish": "pl",
-    "Turkish": "tr",
-    "Russian": "ru",
-    "Dutch": "nl",
-    "Czech": "cs",
-    "Chinese": "zh-cn",
-    "Japanese": "ja",
-    "Korean": "ko",
-    "Hindi": "hi",
+  if (!val.startsWith("http://") && !val.startsWith("https://")) {
+    return `https://${val}`;
+  }
+  return val;
 }
 
+const LANG_LABELS = {
+  ar: "Arabic (العربية)",
+  en: "English",
+  es: "Spanish",
+  fr: "French",
+  de: "German",
+  tr: "Turkish",
+  ru: "Russian",
+  "zh-cn": "Chinese",
+};
 
-@spaces.GPU(duration=120)
-def clone_voice(text, speaker_wav, language_label):
-    """Clone the voice in `speaker_wav` and speak `text` with it."""
-    if speaker_wav is None:
-        raise gr.Error("Please provide a reference voice sample (record or upload).")
-    if not text or not text.strip():
-        raise gr.Error("Please enter the text you want spoken.")
+const $ = (id) => document.getElementById(id);
+const recordBtn = $("recordBtn");
+const recordTimer = $("recordTimer");
+const fileInput = $("fileInput");
+const samplePlayer = $("samplePlayer");
+const textInput = $("textInput");
+const langSelect = $("langSelect");
+const generateBtn = $("generateBtn");
+const statusBox = $("status");
+const resultCard = $("resultCard");
+const resultPlayer = $("resultPlayer");
+const downloadLink = $("downloadLink");
+const spaceInput = $("spaceInput");
 
-    language = LANGUAGES.get(language_label, "ar")
+let voiceBlob = null;
+let mediaRecorder = null;
+let recordedChunks = [];
+let timerInterval = null;
 
-    if torch.cuda.is_available():
-        tts.to("cuda")
+spaceInput.value = localStorage.getItem("vc_space") || "";
+spaceInput.addEventListener("change", () => {
+  localStorage.setItem("vc_space", spaceInput.value.trim());
+});
 
-    out_path = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
-    tts.tts_to_file(
-        text=text.strip(),
-        speaker_wav=speaker_wav,
-        language=language,
-        file_path=out_path,
-    )
-    return out_path
+function showStatus(message, isError = false) {
+  statusBox.textContent = message;
+  statusBox.classList.remove("hidden");
+  statusBox.classList.toggle("error", isError);
+}
 
+function hideStatus() {
+  statusBox.classList.add("hidden");
+}
 
-demo = gr.Interface(
-    fn=clone_voice,
-    inputs=[
-        gr.Textbox(
-            label="Text to speak / النص المراد نطقه",
-            lines=4,
-            placeholder="اكتب هنا النص الذي تريد سماعه بصوت المتحدث...",
-        ),
-        gr.Audio(
-            label="Reference voice sample / عينة الصوت المرجعية",
-            sources=["upload", "microphone"],
-            type="filepath",
-        ),
-        gr.Dropdown(
-            label="Language / اللغة",
-            choices=list(LANGUAGES.keys()),
-            value="Arabic (العربية)",
-        ),
-    ],
-    outputs=gr.Audio(label="Cloned voice / الصوت المستنسخ", type="filepath"),
-    title="Voice Clone Studio API",
-    description=(
-        "Clone any voice from a short sample (6+ seconds recommended) and make it "
-        "say anything. Powered by Coqui XTTS v2. Use only voices you have consent to clone."
-    ),
-    api_name="clone_voice",
-    allow_flagging="never",
-)
+function setVoiceSample(blob) {
+  voiceBlob = blob;
+  samplePlayer.src = URL.createObjectURL(blob);
+  samplePlayer.classList.remove("hidden");
+}
 
-if __name__ == "__main__":
-    demo.launch()
+// ------------------------------ recording ---------------------------------
+recordBtn.addEventListener("click", async () => {
+  if (mediaRecorder && mediaRecorder.state === "recording") {
+    mediaRecorder.stop();
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recordedChunks = [];
+    mediaRecorder = new MediaRecorder(stream);
+    mediaRecorder.ondataavailable = (e) => recordedChunks.push(e.data);
+    mediaRecorder.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      clearInterval(timerInterval);
+      recordBtn.textContent = "⏺ بدء التسجيل";
+      recordBtn.classList.remove("recording");
+      recordTimer.classList.add("hidden");
+      const type = mediaRecorder.mimeType || "audio/webm";
+      setVoiceSample(new Blob(recordedChunks, { type }));
+    };
+    mediaRecorder.start();
+    recordBtn.textContent = "⏹ إيقاف التسجيل";
+    recordBtn.classList.add("recording");
+    recordTimer.classList.remove("hidden");
+    let seconds = 0;
+    recordTimer.textContent = "00:00";
+    timerInterval = setInterval(() => {
+      seconds += 1;
+      const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
+      const ss = String(seconds % 60).padStart(2, "0");
+      recordTimer.textContent = `${mm}:${ss}`;
+    }, 1000);
+  } catch (err) {
+    showStatus("تعذّر الوصول إلى الميكروفون: " + err.message, true);
+  }
+});
+
+// ------------------------------- upload -----------------------------------
+fileInput.addEventListener("change", () => {
+  if (fileInput.files && fileInput.files[0]) {
+    setVoiceSample(fileInput.files[0]);
+  }
+});
+
+// ------------------------------ generation --------------------------------
+generateBtn.addEventListener("click", async () => {
+  const text = textInput.value.trim();
+  if (!voiceBlob) {
+    showStatus("الرجاء تسجيل أو رفع عينة صوتية أولاً.", true);
+    return;
+  }
+  if (!text) {
+    showStatus("الرجاء كتابة النص المراد نطقه.", true);
+    return;
+  }
+  const spaceTarget = resolveSpaceTarget(spaceInput.value);
+  if (spaceTarget.includes("YOUR_HF_USERNAME")) {
+    showStatus(
+      "يجب أولاً نشر الخادم الخلفي على Hugging Face ثم كتابة اسمه في الإعدادات المتقدمة بالأسفل (راجع ملف README).",
+      true
+    );
+    return;
+  }
+
+  generateBtn.disabled = true;
+  resultCard.classList.add("hidden");
+  showStatus("⏳ جارٍ الاتصال بخادم الذكاء الاصطناعي... (أول تشغيل قد يستغرق بضع دقائق لتحميل النموذج)");
+
+  try {
+    const app = await client(spaceTarget);
+    showStatus("🎧 جارٍ استنساخ الصوت... قد يستغرق الأمر من دقيقة إلى عدة دقائق على الخادم المجاني، لا تغلق الصفحة.");
+
+    const langLabel = LANG_LABELS[langSelect.value] || "Arabic (العربية)";
+
+    // Ensure the audio sample is sent as a File with filename so backend recognizes audio container
+    const audioFile =
+      voiceBlob instanceof File
+        ? voiceBlob
+        : new File([voiceBlob], "sample.wav", { type: voiceBlob.type || "audio/wav" });
+
+    const result = await app.predict("/clone_voice", [text, audioFile, langLabel]);
+
+    const fileData = result.data && result.data[0];
+    const url = fileData && (fileData.url || fileData.path);
+    if (!url) {
+      throw new Error("لم يصل رد صالح من الخادم.");
+    }
+    resultPlayer.src = url;
+    downloadLink.href = url;
+    resultCard.classList.remove("hidden");
+    showStatus("✅ تم استنساخ الصوت بنجاح! استمع إلى النتيجة بالأسفل.");
+  } catch (err) {
+    console.error(err);
+    showStatus("حدث خطأ أثناء الاستنساخ: " + (err.message || err), true);
+  } finally {
+    generateBtn.disabled = false;
+  }
+});
+
+hideStatus();
