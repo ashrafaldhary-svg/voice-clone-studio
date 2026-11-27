@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>استوديو استنساخ الصوت</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>🎙️ استوديو استنساخ الصوت</h1>
+      <p class="subtitle">سجّل عينة من صوتك، اكتب أي نص، واسمعه بنفس نبرتك وصوتك</p>
+    </header>
+
+    <section class="card">
+      <h2>١. عينة الصوت المرجعية</h2>
+      <p class="hint">يُفضَّل تسجيل واضح من ٦ ثوانٍ فأكثر بدون ضوضاء.</p>
+      <div class="audio-input">
+        <div class="record-box">
+          <button id="recordBtn" type="button">⏺ بدء التسجيل</button>
+          <span id="recordTimer" class="timer hidden">00:00</span>
+        </div>
+        <span class="or">أو</span>
+        <label class="upload-box">
+          رفع ملف صوتي
+          <input id="fileInput" type="file" accept="audio/*" hidden />
+        </label>
+      </div>
+      <audio id="samplePlayer" controls class="hidden"></audio>
+    </section>
+
+    <section class="card">
+      <h2>٢. النص المراد نطقه</h2>
+      <textarea id="textInput" rows="4" placeholder="اكتب هنا ما تريد أن يقوله الصوت المستنسخ..."></textarea>
+      <div class="row">
+        <label for="langSelect">اللغة:</label>
+        <select id="langSelect">
+          <option value="ar" selected>العربية</option>
+          <option value="en">English</option>
+          <option value="fr">Français</option>
+          <option value="es">Español</option>
+          <option value="de">Deutsch</option>
+          <option value="tr">Türkçe</option>
+          <option value="ru">Русский</option>
+          <option value="zh-cn">中文</option>
+        </select>
+      </div>
+    </section>
+
+    <button id="generateBtn" class="primary" type="button">🔊 استنساخ الصوت</button>
+
+    <div id="status" class="status hidden"></div>
+
+    <section id="resultCard" class="card hidden">
+      <h2>النتيجة</h2>
+      <audio id="resultPlayer" controls></audio>
+      <a id="downloadLink" class="download" download="cloned-voice.wav">⬇ تحميل الملف الصوتي</a>
+    </section>
+
+    <details class="settings">
+      <summary>⚙ الإعدادات المتقدمة (خادم الذكاء الاصطناعي)</summary>
+      <label for="spaceInput">اسم مساحة Hugging Face (username/space-name):</label>
+      <input id="spaceInput" type="text" dir="ltr" placeholder="YOUR_HF_USERNAME/voice-clone-api" />
+      <p class="hint">غيّر هذا فقط إذا نشرت الخادم الخلفي تحت اسم مختلف.</p>
+    </details>
+
+    <footer>
+      <p>مدعوم بنموذج XTTS v2 مفتوح المصدر — استخدم فقط الأصوات التي لديك موافقة على استنساخها.</p>
+    </footer>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
