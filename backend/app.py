@@ -6,7 +6,22 @@ os.environ["COQUI_TOS_AGREED"] = "1"
 import tempfile
 
 import gradio as gr
-from TTS.api import TTS
+import torch
+
+# torch >= 2.6 defaults to weights_only=True which breaks loading the XTTS
+# checkpoint. The model is the official trusted Coqui checkpoint, so it is
+# safe to allow full unpickling here.
+_orig_torch_load = torch.load
+
+
+def _trusted_load(*args, **kwargs):
+    kwargs.setdefault("weights_only", False)
+    return _orig_torch_load(*args, **kwargs)
+
+
+torch.load = _trusted_load
+
+from TTS.api import TTS  # noqa: E402
 
 MODEL_NAME = "tts_models/multilingual/multi-dataset/xtts_v2"
 
