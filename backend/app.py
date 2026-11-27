@@ -5,7 +5,41 @@ os.environ["COQUI_TOS_AGREED"] = "1"
 
 import tempfile
 
+try:
+    import spaces
+except ImportError:
+    class spaces:
+        @staticmethod
+        def GPU(fn=None, duration=None):
+            if fn is None:
+                return lambda f: f
+            return fn
+
 import gradio as gr
+import gradio_client.utils as client_utils
+
+# Patch gradio_client bug where boolean schema causes TypeError in pydantic/fastapi
+_orig_json_schema = client_utils._json_schema_to_python_type
+
+
+def _safe_json_schema(schema, defs=None):
+    if isinstance(schema, bool):
+        return "bool"
+    return _orig_json_schema(schema, defs)
+
+
+client_utils._json_schema_to_python_type = _safe_json_schema
+
+if hasattr(client_utils, "get_type"):
+    _orig_get_type = client_utils.get_type
+
+    def _safe_get_type(schema):
+        if isinstance(schema, bool):
+            return "bool"
+        return _orig_get_type(schema)
+
+    client_utils.get_type = _safe_get_type
+
 import torch
 
 # torch >= 2.6 defaults to weights_only=True which breaks loading the XTTS
@@ -49,6 +83,7 @@ LANGUAGES = {
 }
 
 
+@spaces.GPU(duration=120)
 def clone_voice(text, speaker_wav, language_label):
     """Clone the voice in `speaker_wav` and speak `text` with it."""
     if speaker_wav is None:
@@ -57,6 +92,9 @@ def clone_voice(text, speaker_wav, language_label):
         raise gr.Error("Please enter the text you want spoken.")
 
     language = LANGUAGES.get(language_label, "ar")
+
+    if torch.cuda.is_available():
+        tts.to("cuda")
 
     out_path = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
     tts.tts_to_file(

@@ -2,10 +2,30 @@ import { client } from "https://cdn.jsdelivr.net/npm/@gradio/client@1.13.0/dist/
 
 // ---------------------------------------------------------------------------
 // Configuration: the Hugging Face Space running the XTTS backend.
-// Change this after you deploy your own Space (see README), or use the
-// "advanced settings" field in the UI - it is saved in the browser.
 // ---------------------------------------------------------------------------
-const DEFAULT_SPACE = "ashrafaldhary/voice-clone-api";
+const DEFAULT_SPACE = "https://ashrafaldhary-voice-clone-api.hf.space";
+
+function resolveSpaceTarget(input) {
+  let val = (input || "").trim();
+  if (!val) return DEFAULT_SPACE;
+
+  // Extract from full Hugging Face URL if pasted: https://huggingface.co/spaces/user/repo
+  const match = val.match(/huggingface\.co\/spaces\/([^/?#]+)\/([^/?#]+)/i);
+  if (match) {
+    return `https://${match[1]}-${match[2]}.hf.space`;
+  }
+
+  // Convert username/space-name to direct domain
+  if (/^[a-zA-Z0-9_\-\.]+\/[a-zA-Z0-9_\-\.]+$/.test(val)) {
+    const [user, repo] = val.split("/");
+    return `https://${user}-${repo}.hf.space`;
+  }
+
+  if (!val.startsWith("http://") && !val.startsWith("https://")) {
+    return `https://${val}`;
+  }
+  return val;
+}
 
 const LANG_LABELS = {
   ar: "Arabic (العربية)",
@@ -113,8 +133,8 @@ generateBtn.addEventListener("click", async () => {
     showStatus("الرجاء كتابة النص المراد نطقه.", true);
     return;
   }
-  const spaceName = (spaceInput.value.trim() || DEFAULT_SPACE).trim();
-  if (spaceName.includes("YOUR_HF_USERNAME")) {
+  const spaceTarget = resolveSpaceTarget(spaceInput.value);
+  if (spaceTarget.includes("YOUR_HF_USERNAME")) {
     showStatus(
       "يجب أولاً نشر الخادم الخلفي على Hugging Face ثم كتابة اسمه في الإعدادات المتقدمة بالأسفل (راجع ملف README).",
       true
@@ -127,11 +147,18 @@ generateBtn.addEventListener("click", async () => {
   showStatus("⏳ جارٍ الاتصال بخادم الذكاء الاصطناعي... (أول تشغيل قد يستغرق بضع دقائق لتحميل النموذج)");
 
   try {
-    const app = await client(spaceName);
+    const app = await client(spaceTarget);
     showStatus("🎧 جارٍ استنساخ الصوت... قد يستغرق الأمر من دقيقة إلى عدة دقائق على الخادم المجاني، لا تغلق الصفحة.");
 
     const langLabel = LANG_LABELS[langSelect.value] || "Arabic (العربية)";
-    const result = await app.predict("/clone_voice", [text, voiceBlob, langLabel]);
+
+    // Ensure the audio sample is sent as a File with filename so backend recognizes audio container
+    const audioFile =
+      voiceBlob instanceof File
+        ? voiceBlob
+        : new File([voiceBlob], "sample.wav", { type: voiceBlob.type || "audio/wav" });
+
+    const result = await app.predict("/clone_voice", [text, audioFile, langLabel]);
 
     const fileData = result.data && result.data[0];
     const url = fileData && (fileData.url || fileData.path);
