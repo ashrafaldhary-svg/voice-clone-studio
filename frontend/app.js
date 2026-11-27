@@ -5,7 +5,7 @@ import { client } from "https://cdn.jsdelivr.net/npm/@gradio/client@1.13.0/dist/
 // Change this after you deploy your own Space (see README), or use the
 // "advanced settings" field in the UI - it is saved in the browser.
 // ---------------------------------------------------------------------------
-const DEFAULT_SPACE = "YOUR_HF_USERNAME/voice-clone-api";
+const DEFAULT_SPACE = "ashrafaldhary/voice-clone-api";
 
 const LANG_LABELS = {
   ar: "Arabic (العربية)",
