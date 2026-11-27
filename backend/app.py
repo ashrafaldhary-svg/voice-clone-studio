@@ -94,7 +94,7 @@ demo = gr.Interface(
         "say anything. Powered by Coqui XTTS v2. Use only voices you have consent to clone."
     ),
     api_name="clone_voice",
-    flagging_mode="never",
+    allow_flagging="never",
 )
 
 if __name__ == "__main__":
